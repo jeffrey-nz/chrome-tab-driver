@@ -1,0 +1,27 @@
+{
+  "name": "chrome-tab-driver",
+  "version": "1.0.0",
+  "description": "Drive one Chrome tab like a person, from the command line or Node: a numbered list of what is on the page, click and type by visible name, never a guess between two things. Raw CDP, zero dependencies.",
+  "type": "module",
+  "main": "index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "chrome-tab": "bin/chrome-tab.mjs"
+  },
+  "files": ["index.mjs", "lib", "bin", "README.md", "LICENSE"],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": ["chrome", "cdp", "devtools-protocol", "browser-automation", "ai-agent", "cli", "puppeteer-alternative"],
+  "author": "Jeffrey Dick",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/jeffrey-nz/chrome-tab-driver.git" },
+  "homepage": "https://github.com/jeffrey-nz/chrome-tab-driver#readme",
+  "bugs": { "url": "https://github.com/jeffrey-nz/chrome-tab-driver/issues" }
+}
