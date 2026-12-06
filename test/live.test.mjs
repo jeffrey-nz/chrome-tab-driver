@@ -33,9 +33,9 @@ test('drives a real page', { skip: chrome ? false : 'no Chrome installed' }, asy
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `127.0.0.1:${server.address().port}/`;
   const browser = spawn(chrome, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${path.join(tmp, 'profile')}`,
-    '--headless=new', '--no-first-run', '--no-sandbox', '--remote-allow-origins=*', 'about:blank'], { stdio: 'ignore' });
+    '--headless=new', '--no-first-run', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--remote-allow-origins=*', 'about:blank'], { stdio: 'ignore' });
   t.after(() => { browser.kill(); server.close(); });
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 120; i++) {   // up to 30 s: a CI runner starts Chrome slowly
     try { if ((await fetch(`http://127.0.0.1:${PORT}/json/version`)).ok) break; } catch { /* not yet */ }
     await new Promise((r) => setTimeout(r, 250));
   }
