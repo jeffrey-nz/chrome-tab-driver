@@ -119,3 +119,23 @@ test('an unknown command or a missing target is a usage error; no browser is "bl
   assert.strictEqual(cli('click').status, 2);
   assert.strictEqual(cli('look').status, 3);
 });
+
+test('a secret typed into a plain field is never read back, not even cut short', async () => {
+  const { WebSurface } = await import('../lib/WebSurface.mjs');
+  const secret = `tok_${'x'.repeat(120)}`;
+  const surface = new WebSurface({});
+  // No browser: everything that would reach the page answers as a plain text field would.
+  Object.assign(surface, {
+    connect: async () => {},
+    pointFor: async () => ({ x: 1, y: 1, n: 3, desc: 'textbox "API key"' }),
+    mouse: async () => {},
+    send: async () => ({}),
+    settle: async () => true,
+    call: async (method) => (method === 'prepType' ? { ok: true, desc: 'textbox "API key"', had: 0, secret: false } : secret.slice(0, 100)),
+  });
+  const said = await surface.type('API key', secret, { secret: 'API_KEY' });
+  assert.doesNotMatch(said, /x{10}/, said);
+  assert.match(said, /100 characters/);
+  const plain = await surface.type('API key', 'hello', {});
+  assert.match(plain, /"tok_x{20}/, 'without secret the read-back is still quoted');
+});
