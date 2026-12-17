@@ -104,6 +104,15 @@ test('a secret comes from .env without quotes; a missing one is a usage error', 
   assert.throws(() => readSecret('CTD_TEST_ABSENT', env), (e) => e.code === 2);
 });
 
+test('a .env value loses the spaces after it, quoted or not, as dotenv reads it', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ctd-'));
+  const env = path.join(tmp, '.env');
+  fs.writeFileSync(env, 'CTD_QUOTED="p@ss w0rd"  \nCTD_BARE=abc \t\nCTD_CRLF=xyz\r\n');
+  assert.strictEqual(readSecret('CTD_QUOTED', env), 'p@ss w0rd');
+  assert.strictEqual(readSecret('CTD_BARE', env), 'abc');
+  assert.strictEqual(readSecret('CTD_CRLF', env), 'xyz');
+});
+
 const cli = (...a) => spawnSync(process.execPath, [path.join(here, '../bin/chrome-tab.mjs'), ...a],
   { encoding: 'utf8', env: { ...process.env, CDP_PORT: '1', CHROME_TAB_STATE_DIR: os.tmpdir() } });
 
