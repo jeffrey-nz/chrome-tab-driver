@@ -7,10 +7,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CHROMES = [process.env.CHROME_PATH, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
   '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean);
 const chrome = CHROMES.find((p) => fs.existsSync(p));
 const PORT = String(9400 + Math.floor(Math.random() * 400));
@@ -64,4 +65,45 @@ test('drives a real page', { skip: chrome ? false : 'no Chrome installed' }, asy
   assert.match((await run('text')).stdout, /deleted/);
 
   assert.strictEqual((await run('close')).status, 0);
+
+  // Tabs a script owns: gone however the script ends, unless it says to leave one.
+  const pages = async () => (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).filter((p) => p.type === 'page').length;
+  const script = (body, onLine) => new Promise((resolve) => {
+    const code = `import { ownTab, withTab, leaveTabOpen } from ${JSON.stringify(pathToFileURL(path.join(here, '../index.mjs')).href)};
+      const url = 'http://${url}';\n${body}`;
+    const child = execFile(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, CDP_PORT: PORT } },
+      (err, stdout, stderr) => resolve({ status: err ? err.code : 0, stdout, stderr }));
+    if (onLine) child.stdout.once('data', () => onLine(child));
+  });
+  const before = await pages();
+
+  let s = await script(`console.log(await withTab(url, async (cdp) => (await cdp.send('Runtime.evaluate', { expression: 'document.title' })).result.value));`);
+  assert.strictEqual(s.stdout.trim(), 'Form', s.stderr);
+  assert.strictEqual(await pages(), before, 'withTab closes its tab');
+
+  s = await script(`await withTab(url, () => { throw new Error('mine'); });`);
+  assert.match(s.stderr, /mine/);
+  assert.strictEqual(await pages(), before, 'a throw closes it');
+
+  s = await script(`await ownTab(url); await ownTab(url); process.exit(7);`);
+  assert.strictEqual(s.status, 7, s.stderr);
+  assert.strictEqual(await pages(), before, 'process.exit() closes them');
+
+  s = await script(`await ownTab('http://127.0.0.1:1/').catch((e) => console.log(e.message));`);
+  assert.match(s.stdout, /could not open .*ERR_/);
+  assert.strictEqual(await pages(), before, 'an address that fails leaves nothing');
+
+  if (process.platform !== 'win32') {   // Windows has no signal another process can send and this one catch
+    s = await script(`await ownTab(url); console.log('up'); setInterval(() => {}, 1000);`, (c) => c.kill('SIGTERM'));
+    assert.strictEqual(s.status, 143, s.stderr);
+    assert.strictEqual(await pages(), before, 'SIGTERM closes it');
+
+    s = await script(`process.on('SIGTERM', () => setTimeout(() => process.exit(5), 50)); await ownTab(url); console.log('up'); setInterval(() => {}, 1000);`, (c) => c.kill('SIGTERM'));
+    assert.strictEqual(s.status, 5, 'a program that handles the signal keeps its own ending');
+    assert.strictEqual(await pages(), before);
+  }
+
+  s = await script(`leaveTabOpen((await ownTab(url)).id);`);
+  assert.strictEqual(s.status, 0, s.stderr);
+  assert.strictEqual(await pages(), before + 1, 'a tab left on purpose stays');
 });

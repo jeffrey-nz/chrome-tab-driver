@@ -97,6 +97,30 @@ try {
 }
 ```
 
+### A tab that always gets closed
+
+Since 1.1.0. A tab opened over DevTools outlives the script that opened it, and `finally` does not run on
+`process.exit()` or Ctrl+C. `withTab` and `ownTab` close theirs whichever way the process ends:
+
+```js
+import { withTab } from 'chrome-tab-driver';
+
+const title = await withTab('https://example.com', async (cdp) => {
+  const { result } = await cdp.send('Runtime.evaluate', { expression: 'document.title' });
+  return result.value;
+});
+```
+
+| | |
+|---|---|
+| `withTab(url, fn)` | open, run `fn(cdp, tab)`, close; returns what `fn` returned |
+| `ownTab(url)` | open a tab for the rest of the run, closed at exit; `attach(tab.webSocketDebuggerUrl)` to drive it |
+| `closeOwnTab(id)` | close it sooner |
+| `leaveTabOpen(id)` | keep it after the run, for a sign-in a person has to finish |
+
+Both reject if the page cannot be reached, or is not read within `{ timeout: 30000 }` ms. A `kill -9`
+still leaves the tab, and so does any kill from another process on Windows.
+
 ## Environment
 
 `CDP_PORT` (9222), `CHROME_PATH`, `CHROME_USER_DATA_DIR`, `CHROME_TAB_SESSION`,
