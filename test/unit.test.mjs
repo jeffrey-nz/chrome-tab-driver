@@ -11,6 +11,7 @@ import * as T from '../lib/Targets.mjs';
 import * as K from '../lib/Keys.mjs';
 import * as W from '../lib/MiniWs.mjs';
 import { readSecret } from '../lib/secret.mjs';
+import { config, configure } from '../lib/Config.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const items = [
@@ -147,4 +148,14 @@ test('a secret typed into a plain field is never read back, not even cut short',
   assert.match(said, /100 characters/);
   const plain = await surface.type('API key', 'hello', {});
   assert.match(plain, /"tok_x{20}/, 'without secret the read-back is still quoted');
+});
+
+test('configure changes what it names, undefined restores it, and a misspelling throws', () => {
+  const hint = config.startHint;
+  configure({ startHint: 'start mine' });
+  assert.strictEqual(config.startHint, 'start mine');
+  assert.strictEqual(config.onAttach, null);
+  configure({ startHint: undefined });
+  assert.strictEqual(config.startHint, hint);
+  assert.throws(() => configure({ starthint: 'x' }), /no setting "starthint"; it has onAttach/);
 });

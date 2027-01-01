@@ -23,6 +23,7 @@ const PAGE = `<!doctype html><title>Form</title>
 <button onclick="document.getElementById('out').textContent='saved ' + document.querySelector('[name=email]').value">Save</button>
 <button>Open</button><button>Open</button>
 <button onclick="document.getElementById('out').textContent = confirm('Really delete?') ? 'deleted' : 'kept'">Delete</button>
+<form><input name="children" aria-label="Children"><button type="button">Inside</button></form>
 <p id="out">nothing yet</p>`;
 
 // Async: a spawnSync would block this process, and with it the page server below.
@@ -45,6 +46,7 @@ test('drives a real page', { skip: chrome ? false : 'no Chrome installed' }, asy
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /Sign up/);
   assert.match(r.stdout, /button "Save"/);
+  assert.match(r.stdout, /button "Inside"/, 'a field named "children" does not hide the form');
 
   r = await run('type', 'Email', 'someone@example.com');
   assert.strictEqual(r.status, 0, r.stderr);
@@ -80,6 +82,11 @@ test('drives a real page', { skip: chrome ? false : 'no Chrome installed' }, asy
   let s = await script(`console.log(await withTab(url, async (cdp) => (await cdp.send('Runtime.evaluate', { expression: 'document.title' })).result.value));`);
   assert.strictEqual(s.stdout.trim(), 'Form', s.stderr);
   assert.strictEqual(await pages(), before, 'withTab closes its tab');
+
+  s = await script(`import { configure } from ${JSON.stringify(pathToFileURL(path.join(here, '../index.mjs')).href)};
+    configure({ onAttach: async (c) => { await c.send('Page.enable'); await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.mark = 1' }); } });
+    console.log(await withTab(url, async (cdp) => (await cdp.send('Runtime.evaluate', { expression: 'window.mark' })).result.value));`);
+  assert.strictEqual(s.stdout.trim(), '1', `onAttach runs before the page's own scripts: ${s.stderr}`);
 
   s = await script(`await withTab(url, () => { throw new Error('mine'); });`);
   assert.match(s.stderr, /mine/);

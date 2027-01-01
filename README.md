@@ -121,6 +121,26 @@ const title = await withTab('https://example.com', async (cdp) => {
 Both reject if the page cannot be reached, or is not read within `{ timeout: 30000 }` ms. A `kill -9`
 still leaves the tab, and so does any kill from another process on Windows.
 
+### Building on it
+
+Since 1.2.0. `configure()` sets what a project with its own rules needs to change, once, before the first tab:
+
+```js
+import { configure } from 'chrome-tab-driver';
+
+configure({
+  // every new session, before the page's own scripts run: here, keep automation out of your analytics
+  onAttach: async (session) => {
+    await session.send('Page.enable');
+    await session.send('Page.addScriptToEvaluateOnNewDocument', { source: "window['ga-disable-G-XXXX'] = true" });
+  },
+  profileDir: '/path/to/chrome-profile',   // unless CHROME_USER_DATA_DIR is set
+  chromeArgs: ['--mute-audio'],            // added to startBrowser()'s own
+  startHint: 'start one with `mytool start`',
+  openHint: '`mytool open <address>` first',
+});
+```
+
 ## Environment
 
 `CDP_PORT` (9222), `CHROME_PATH`, `CHROME_USER_DATA_DIR`, `CHROME_TAB_SESSION`,
