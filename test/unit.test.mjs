@@ -159,3 +159,33 @@ test('configure changes what it names, undefined restores it, and a misspelling 
   assert.strictEqual(config.startHint, hint);
   assert.throws(() => configure({ starthint: 'x' }), /no setting "starthint"; it has onAttach/);
 });
+
+test('a sign-in page is told from its address, and a blank tab from its owner', async () => {
+  const { isSignInPage, markedBlank, blankOwner } = await import('../index.mjs');
+  for (const url of ['https://accounts.google.com/v3/x', 'https://example.com/login', 'https://example.com/sign-in', 'https://example.com/two-factor',
+    'https://example.com/account/2fa', 'https://example.com/captcha?x=1', 'https://consent.example.com/m']) assert.ok(isSignInPage(url), url);
+  for (const url of ['https://example.com/dashboard', 'https://example.com/products/a/edit', 'about:blank', '', null]) assert.ok(!isSignInPage(url), String(url));
+  assert.strictEqual(blankOwner(markedBlank(812)), 812);
+  assert.notStrictEqual(markedBlank(), markedBlank());
+  assert.strictEqual(blankOwner('about:blank'), null);
+});
+
+test('a hold is live while its process is, belongs to its writer, and does nothing without a folder', async () => {
+  const { configure, writeHold, dropHold, holderOf, liveHolds } = await import('../index.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctd-holds-'));
+  writeHold('NONE');
+  assert.strictEqual(holderOf('NONE'), null);
+  configure({ holdDir: dir });
+  try {
+    writeHold('LIVE', { script: 'up.mjs' });
+    writeHold('DEAD', { pid: 2 ** 22 + 12345, script: 'gone.mjs' });
+    assert.strictEqual(holderOf('LIVE').pid, process.pid);
+    assert.strictEqual(holderOf('DEAD'), null);
+    assert.deepStrictEqual(liveHolds(), { LIVE: `up.mjs (pid ${process.pid})` });
+    assert.ok(!fs.existsSync(path.join(dir, 'DEAD.json')));
+    dropHold('LIVE', process.pid + 1);
+    assert.ok(holderOf('LIVE'));
+    dropHold('LIVE');
+    assert.strictEqual(holderOf('LIVE'), null);
+  } finally { configure({ holdDir: undefined }); fs.rmSync(dir, { recursive: true, force: true }); }
+});

@@ -116,10 +116,29 @@ const title = await withTab('https://example.com', async (cdp) => {
 | `withTab(url, fn)` | open, run `fn(cdp, tab)`, close; returns what `fn` returned |
 | `ownTab(url)` | open a tab for the rest of the run, closed at exit; `attach(tab.webSocketDebuggerUrl)` to drive it |
 | `closeOwnTab(id)` | close it sooner |
-| `leaveTabOpen(id)` | keep it after the run, for a sign-in a person has to finish |
+| `leaveTabOpen(id, why)` | keep it after the run, for a sign-in a person has to finish; `why` is printed |
+| `own(id)`, `adoptTab(tab)` | the same care for a tab opened some other way, or already open (1.3.0) |
+| `finishTab(id)` | as `closeOwnTab`, but a page `leaveOpen` names stays, and a line says so (1.3.0) |
 
-Both reject if the page cannot be reached, or is not read within `{ timeout: 30000 }` ms. A `kill -9`
+Both reject if the page cannot be reached, or is not read within `{ timeout: 30000 }` ms; `{ wait: false }` does
+not wait for the page. `{ port }` is a Chrome other than `CDP_PORT`'s. A `kill -9`
 still leaves the tab, and so does any kill from another process on Windows.
+
+### One Chrome, many scripts
+
+Since 1.3.0. When something sweeps up old tabs, it needs to know which ones are in use, and Chrome cannot say: once a
+client is attached to the whole browser, every page reads `attached`. Give the package a folder and each script says
+which tabs it is on while it runs:
+
+```js
+import { configure, liveHolds, isSignInPage } from 'chrome-tab-driver';
+
+configure({ holdDir: '/path/to/holds', leaveOpen: isSignInPage });
+liveHolds();   // { '<tab id>': 'upload.mjs (pid 812)' }; a hold whose process has gone is removed
+```
+
+`leaveOpen` is asked about each tab's address when the process ends: `true` leaves that tab for a person.
+A blank tab carries its owner's pid in its address, and `blankOwner(url)` reads it.
 
 ### Building on it
 
@@ -136,6 +155,10 @@ configure({
   },
   profileDir: '/path/to/chrome-profile',   // unless CHROME_USER_DATA_DIR is set
   chromeArgs: ['--mute-audio'],            // added to startBrowser()'s own
+  holdDir: '/path/to/holds',               // or CHROME_TAB_HOLD_DIR
+  leaveOpen: (url) => isSignInPage(url),   // pages left for a person
+  onOwn: (id, port) => {},                 // a tab was taken, or let go: for a registry of your own
+  onLetGo: (id, port) => {},
   startHint: 'start one with `mytool start`',
   openHint: '`mytool open <address>` first',
 });

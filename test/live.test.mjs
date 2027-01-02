@@ -71,7 +71,7 @@ test('drives a real page', { skip: chrome ? false : 'no Chrome installed' }, asy
   // Tabs a script owns: gone however the script ends, unless it says to leave one.
   const pages = async () => (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).filter((p) => p.type === 'page').length;
   const script = (body, onLine) => new Promise((resolve) => {
-    const code = `import { ownTab, withTab, leaveTabOpen } from ${JSON.stringify(pathToFileURL(path.join(here, '../index.mjs')).href)};
+    const code = `import { ownTab, withTab, leaveTabOpen, adoptTab, finishTab, closeOwnTab, newTab, attach, configure, isSignInPage, liveHolds, writeHold, listPages } from ${JSON.stringify(pathToFileURL(path.join(here, '../index.mjs')).href)};
       const url = 'http://${url}';\n${body}`;
     const child = execFile(process.execPath, ['--input-type=module', '-e', code], { env: { ...process.env, CDP_PORT: PORT } },
       (err, stdout, stderr) => resolve({ status: err ? err.code : 0, stdout, stderr }));
@@ -83,8 +83,7 @@ test('drives a real page', { skip: chrome ? false : 'no Chrome installed' }, asy
   assert.strictEqual(s.stdout.trim(), 'Form', s.stderr);
   assert.strictEqual(await pages(), before, 'withTab closes its tab');
 
-  s = await script(`import { configure } from ${JSON.stringify(pathToFileURL(path.join(here, '../index.mjs')).href)};
-    configure({ onAttach: async (c) => { await c.send('Page.enable'); await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.mark = 1' }); } });
+  s = await script(`configure({ onAttach: async (c) => { await c.send('Page.enable'); await c.send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.mark = 1' }); } });
     console.log(await withTab(url, async (cdp) => (await cdp.send('Runtime.evaluate', { expression: 'window.mark' })).result.value));`);
   assert.strictEqual(s.stdout.trim(), '1', `onAttach runs before the page's own scripts: ${s.stderr}`);
 
@@ -109,6 +108,54 @@ test('drives a real page', { skip: chrome ? false : 'no Chrome installed' }, asy
     assert.strictEqual(s.status, 5, 'a program that handles the signal keeps its own ending');
     assert.strictEqual(await pages(), before);
   }
+
+  // Another Chrome port, holds, adopted tabs, and pages left for a person.
+  const holds = path.join(tmp, 'holds');
+  const shared = `configure({ holdDir: ${JSON.stringify(holds)}, leaveOpen: isSignInPage });\n`;
+  const held = () => (fs.existsSync(holds) ? fs.readdirSync(holds).length : 0);
+
+  s = await script(`await ownTab(url, { wait: false }); console.log(JSON.stringify(Object.values(liveHolds()))); process.exit(0);`);
+  assert.strictEqual(s.stdout.trim(), '[]', 'no folder, no holds');
+  assert.strictEqual(await pages(), before, 'a tab nobody waited for is closed too');
+
+  s = await script(`${shared}await ownTab(url); console.log(Object.values(liveHolds()).length); process.exit(0);`);
+  assert.strictEqual(s.stdout.trim(), '1', s.stderr);
+  assert.strictEqual(held(), 0, 'the hold goes with the tab');
+  assert.strictEqual(await pages(), before);
+
+  s = await script(`const seen = []; configure({ onOwn: (id, port) => seen.push('own ' + port), onLetGo: (id, port) => seen.push('let go ' + port) });
+    const t = await ownTab(url); await closeOwnTab(t.id); await closeOwnTab(t.id); console.log(seen.join(', '));`);
+  assert.strictEqual(s.stdout.trim(), `own ${PORT}, let go ${PORT}`, s.stderr);
+
+  s = await script(`${shared}adoptTab(await newTab(url));`);
+  assert.strictEqual(await pages(), before, 'an adopted tab is closed');
+
+  s = await script(`${shared}const t = await newTab(url); writeHold(t.id, { pid: ${process.pid} }); adoptTab(t); await closeOwnTab(t.id); console.log(t.id);`);
+  assert.strictEqual(await pages(), before + 1, 'a tab another live process holds is only used');
+  await fetch(`http://127.0.0.1:${PORT}/json/close/${s.stdout.trim()}`);
+
+  s = await script(`${shared}await ownTab(url + 'login'); await ownTab(url);`);
+  assert.match(s.stdout, /LEFT OPEN for a person/);
+  let left = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).filter((p) => p.url.endsWith('/login'));
+  assert.strictEqual(left.length, 1, 'the sign-in page stays, the other goes');
+  assert.strictEqual(await pages(), before + 1);
+  await fetch(`http://127.0.0.1:${PORT}/json/close/${left[0].id}`);
+
+  s = await script(`${shared}await finishTab((await ownTab(url + 'login')).id); await finishTab((await ownTab(url)).id);`);
+  left = (await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()).filter((p) => p.url.endsWith('/login'));
+  assert.strictEqual(left.length, 1, s.stderr);
+  assert.strictEqual(await pages(), before + 1, 'finishTab leaves the sign-in page only');
+  await fetch(`http://127.0.0.1:${PORT}/json/close/${left[0].id}`);
+
+  // CDP_PORT names a port with nothing on it: only { port } reaches the browser.
+  s = await new Promise((resolve) => execFile(process.execPath, ['--input-type=module', '-e', `import { ownTab, listPages } from ${JSON.stringify(pathToFileURL(path.join(here, '../index.mjs')).href)};
+    await ownTab('http://${url}', { port: ${PORT} }); console.log((await listPages({ port: ${PORT} })).length); process.exit(0);`],
+  { env: { ...process.env, CDP_PORT: '1' } }, (err, stdout, stderr) => resolve({ stdout, stderr })));
+  assert.strictEqual(s.stdout.trim(), String(before + 1), s.stderr);
+  assert.strictEqual(await pages(), before, 'closed at exit on its own port');
+
+  s = await script(`await withTab(url, async (cdp) => { await cdp.send('No.such').catch((e) => console.log(e.cdp.code)); cdp.on('closed', () => console.log('closed')); });`);
+  assert.match(s.stdout, /^-\d+\s+closed/, s.stderr);
 
   s = await script(`leaveTabOpen((await ownTab(url)).id);`);
   assert.strictEqual(s.status, 0, s.stderr);
